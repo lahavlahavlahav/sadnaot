@@ -400,7 +400,7 @@ function renderShopping(v){
     try{navigator.clipboard.writeText(txt).then(done,()=>fallbackCopy(txt))}catch(e){fallbackCopy(txt)}
   };
 }
-function fallbackCopy(txt){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('הרשימה הועתקה')}catch(e){toast('סמני והעתיקי ידנית')}ta.remove()}
+function fallbackCopy(txt,msg){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast(msg||'הרשימה הועתקה')}catch(e){toast('סמני והעתיקי ידנית')}ta.remove()}
 
 function reservedMap(){const m={};activeSorted().forEach(w=>{const nd=needsOf(w);Object.keys(nd).forEach(id=>{const it=itemOf(id);if(!it)return;m[id]=it.kind==='tool'?Math.max(m[id]||0,nd[id]):(m[id]||0)+nd[id]})});return m}
 function renderInventory(v){
@@ -487,11 +487,12 @@ function openDialog(id){
     <label>מקסימום משתתפים<input type="number" min="0" id="w-capacity" name="capacity" value="${esc(w.capacity||'')}"></label>
     <label>איש קשר<input type="text" id="w-contact" name="contact" value="${esc(w.contact||'')}"></label>
     <label>טלפון<input type="tel" id="w-phone" name="phone" value="${esc(w.phone||'')}" dir="ltr"></label>
+    <label class="full">מייל איש קשר<input type="email" id="w-email" name="email" value="${esc(w.email||'')}" dir="ltr"></label>
     <label class="full">קישור הרשמה<input type="text" id="w-link" name="link" value="${esc(w.link||'')}" dir="ltr"></label>
     <label class="full">הערות<textarea id="w-notes" name="notes">${esc(w.notes||'')}</textarea></label>
     ${id?'':'<div class="full"><button class="btn primary" type="submit">יצירת הסדנה</button></div>'}
   </form>
-  ${id?'<section id="liveThreads"></section><section id="liveCheck"></section><section id="liveMat"></section><section id="liveActions"></section>':''}</div>`;
+  ${id?'<section id="liveMsg"></section><section id="liveThreads"></section><section id="liveCheck"></section><section id="liveMat"></section><section id="liveActions"></section>':''}</div>`;
   if(!dlg.open)dlg.showModal();
   $('#dlgClose').onclick=()=>dlg.close();
   const form=$('#wForm');
@@ -508,12 +509,75 @@ function openDialog(id){
       write(async()=>{await ref.set(data);S.openId=ref.id;setTimeout(()=>openDialog(ref.id),50)},'הסדנה נוספה')};
   }
 }
-dlg.addEventListener('close',()=>{S.openId=null;if(pendingRender)render()});
+dlg.addEventListener('close',()=>{S.openId=null;msgEditedFor=null;if(pendingRender)render()});
+
+/* ---------- confirmation message to the venue ---------- */
+const HE_DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+const dm=d=>d.getDate()+'.'+(d.getMonth()+1);
+function addMin(t,m){if(!/^\d{1,2}:\d{2}$/.test(t||''))return '';const [h,mi]=t.split(':').map(Number);let x=h*60+mi+m;x=(x+1440)%1440;return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')}
+function durText(a,b){if(!a||!b)return '';const [h1,m1]=a.split(':').map(Number),[h2,m2]=b.split(':').map(Number);const d=(h2*60+m2)-(h1*60+m1);
+  return {60:'שעה',90:'שעה וחצי',120:'שעתיים',150:'שעתיים וחצי',180:'שלוש שעות'}[d]||''}
+function finalCountDate(w){if(!w.date)return null;const d=dObj(w.date);d.setDate(d.getDate()-7);return d}
+function buildMsg(w){
+  const ty=typeOf(w);const first=String(w.contact||'').trim().split(/\s+/)[0]||'';
+  const isVase=(ty&&ty.id==='vase')||/אגרטל|vase/i.test((ty&&ty.name||'')+' '+(w.title||''));
+  const d=w.date?dObj(w.date):null;
+  const when=d?`ביום ${HE_DAYS[d.getDay()]} ${dm(d)}`:'';
+  const at=w.start?` בשעה ${w.start}`:'';
+  const place=w.place?` ב${w.place.trim()}`:'';
+  const dur=durText(w.start,w.end);
+  const what=isVase?'סדנת אגרטלי ספרים':'סדנת פיסול ספרים';
+  const lines=[];
+  lines.push(`היי${first?' '+first:''},`);
+  lines.push(`מתרגשת לקראת הסדנה שלנו${place} ${when}${at} – ${what}${dur?', '+dur:''}, וכל משתתף יוצא עם ${isVase?'אגרטל':'יצירה'} משלו. כל החומרים עליי (${isVase?'ספרים, פרחים וכלי עבודה':'ספרים וכלי עבודה'}).`.replace(/\s+–/,' –').replace(/  +/g,' '));
+  lines.push('');
+  lines.push('כמה דברים אחרונים לסגירה:');
+  const pts=[];
+  pts.push(w.address?`כתובת – רשום אצלי ${w.address}, נכון? ואיפה אפשר לחנות?`:'כתובת מדויקת של המקום ואיפה אפשר לחנות.');
+  const arr=addMin(w.start,-60);
+  pts.push(`החלל – אגיע כשעה לפני${arr?', כלומר ב-'+arr:''}, כדי לסדר. אצטרך שולחנות וכיסאות לכל המשתתפים, ושולחן נוסף לתצוגת היצירות שלי.`);
+  pts.push(w.link?'פרסום – ראיתי שהסדנה כבר מפורסמת, תודה! אם צריך עוד תמונות או טקסט, אשמח לשלוח.':'פרסום – האם הסדנה כבר פורסמה אצלכם? אם צריך תמונות או טקסט, אשמח לשלוח.');
+  const fc=finalCountDate(w);const past=fc&&fc<dObj(todayStr());
+  pts.push(`מספר משתתפים סופי – ${past||!fc?'אשמח לקבל בהקדם':`אשמח לקבל עד יום ${HE_DAYS[fc.getDay()]} ${dm(fc)}`}, כדי שאכין את החומרים בהתאם.${n(w.participants)?` כרגע רשומים אצלי ${n(w.participants)}.`:''}`);
+  pts.forEach((x,i)=>lines.push(`${i+1}. ${x}`));
+  lines.push('');
+  lines.push('אם יש עוד משהו שאתם צריכים ממני (מסמכי ספק, חשבונית, תמונות), אני כאן.');
+  lines.push('תודה רבה,');
+  lines.push('להב');
+  lines.push('050-2534643');
+  return lines.join('\n');
+}
+function waNumber(p){let d=String(p||'').replace(/\D/g,'');if(!d)return '';if(d.startsWith('0'))d='972'+d.slice(1);return d}
+let msgEditedFor=null;
+function renderMsg(w){
+  const ms=$('#liveMsg');if(!ms)return;
+  if(w.status==='done'||w.status==='cancelled'){ms.innerHTML='';return}
+  if(ms.contains(document.activeElement)||msgEditedFor===w.id)return;
+  const txt=buildMsg(w);const fc=finalCountDate(w);
+  const missing=[!w.contact&&'איש קשר',!w.address&&'כתובת',!w.start&&'שעה',!w.phone&&!w.email&&'טלפון או מייל'].filter(Boolean);
+  ms.innerHTML=`<h3>💬 הודעת אישור למקום</h3>
+    <p class="muted" style="margin:4px 0 8px;font-size:.9rem">ההודעה נבנית מהפרטים של הסדנה. אפשר לשנות אותה כאן לפני השליחה.${fc?` מספר סופי עד ${dm(fc)} (שבוע לפני).`:''}</p>
+    ${missing.length?`<p style="margin:0 0 8px;font-size:.9rem"><span class="pill warn">חסר: ${esc(missing.join(', '))}</span> ממלאים למעלה וההודעה מתעדכנת.</p>`:''}
+    <textarea id="msgText" dir="rtl" style="width:100%;min-height:300px;line-height:1.6">${esc(txt)}</textarea>
+    <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn primary" id="msgCopy">העתקה</button>
+      <button type="button" class="btn" id="msgWa">שליחה בוואטסאפ${w.phone?'':' (בחירת איש קשר)'}</button>
+      ${w.email?'<button type="button" class="btn" id="msgMail">שליחה במייל</button>':''}
+      <button type="button" class="btn sm" id="msgReset" hidden>חזרה לנוסח המקורי</button></div>`;
+  const ta=$('#msgText'),rs=$('#msgReset');
+  ta.oninput=()=>{msgEditedFor=w.id;rs.hidden=false};
+  rs.onclick=()=>{msgEditedFor=null;ms.innerHTML='';renderMsg(S.workshops.find(x=>x.id===w.id)||w)};
+  $('#msgCopy').onclick=()=>{const t=ta.value;try{navigator.clipboard.writeText(t).then(()=>toast('ההודעה הועתקה'),()=>fallbackCopy(t,'ההודעה הועתקה'))}catch(e){fallbackCopy(t,'ההודעה הועתקה')}};
+  $('#msgWa').onclick=()=>{const num=waNumber(w.phone);window.open(`https://wa.me/${num}?text=${encodeURIComponent(ta.value)}`,'_blank','noopener')};
+  const mb=$('#msgMail');if(mb)mb.onclick=()=>{const subj=`סדנה ${w.date?dm(dObj(w.date)):''}${w.place?' – '+w.place:''} – סגירת פרטים אחרונים`;
+    location.href=`mailto:${encodeURIComponent(w.email)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(ta.value)}`};
+}
 
 function refreshDialogLive(){
   if(!S.openId||S.openId==='__new'||!dlg.open)return;
   const w=S.workshops.find(x=>x.id===S.openId);if(!w){dlg.close();return}
   const ref=db.collection('workshops').doc(w.id);
+  renderMsg(w);
   const list=Array.isArray(w.checklist)?w.checklist:[];
   const cs=$('#liveCheck');
   if(cs&&!cs.contains(document.activeElement)||cs&&document.activeElement.type==='checkbox'){
