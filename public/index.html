@@ -241,7 +241,7 @@ input[type=text],input[type=number],input[type=date],input[type=time],input[type
 <script>
 (function(){
 const STATUS={tentative:{l:'טנטטיבי',c:'warn'},confirmed:{l:'מאושר',c:'ok'},done:{l:'התקיימה',c:'neutral'},cancelled:{l:'בוטלה',c:'bad'}};
-const S={payments:[],tasks:[],role:null,payFilter:'open',view:'list',month:null,workshops:[],items:[],types:[],loaded:{w:false,i:false,t:false},tab:'workshops',filter:'upcoming',horizon:30,openId:null};
+const S={paidRange:{from:'',to:''},payments:[],tasks:[],role:null,payFilter:'open',view:'list',month:null,workshops:[],items:[],types:[],loaded:{w:false,i:false,t:false},tab:'workshops',filter:'upcoming',horizon:30,openId:null};
 let db=null, pendingRender=false;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -250,6 +250,21 @@ const dObj=s=>new Date(s+'T00:00:00');
 const daysUntil=s=>Math.round((dObj(s)-dObj(todayStr()))/864e5);
 const fmtDate=s=>s?dObj(s).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'}):'בלי תאריך';
 const n=v=>{const x=Number(v);return isFinite(x)?x:0};
+function openRangeDialog(){
+  const r=S.paidRange,y=new Date().getFullYear(),ym=todayStr().slice(0,7);
+  const presets=[['החודש',ym+'-01',''],['החודש הקודם',(()=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);return ymd(d)})(),(()=>{const d=new Date();d.setDate(0);return ymd(d)})()],
+    ['השנה',y+'-01-01',''],['שנה שעברה',(y-1)+'-01-01',(y-1)+'-12-31'],['הכול','','']];
+  S.openId=null;
+  dlg.innerHTML=`<div class="dlg-body" style="gap:14px;padding:22px"><h2 style="font-size:1.2rem">כמה נכנס? בחרי תאריכים</h2>
+    <div class="row" style="gap:6px">${presets.map(([l],i)=>`<button type="button" class="btn sm" data-preset="${i}">${l}</button>`).join('')}</div>
+    <div class="grid"><label>מתאריך<input type="date" id="rgFrom" value="${esc(r.from)}"></label><label>עד תאריך<input type="date" id="rgTo" value="${esc(r.to)}"></label></div>
+    <div class="row" style="gap:10px"><button type="button" class="btn primary" id="rgOk">הצגה</button><button type="button" class="btn" id="rgNo">ביטול</button></div></div>`;
+  dlg.classList.add('small');if(!dlg.open)dlg.showModal();
+  dlg.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{const [,f,t]=presets[n(b.dataset.preset)];$('#rgFrom').value=f;$('#rgTo').value=t});
+  $('#rgNo').onclick=()=>dlg.close();
+  $('#rgOk').onclick=()=>{let f=$('#rgFrom').value,t=$('#rgTo').value;if(f&&t&&f>t)[f,t]=[t,f];
+    S.paidRange={from:f,to:t};S.payFilter='paid';try{localStorage.setItem('lw-range',JSON.stringify(S.paidRange))}catch(_){}dlg.close();render()};
+}
 function confirmBox(msg,yes,fn){
   S.openId=null;
   dlg.innerHTML=`<div class="dlg-body" style="gap:14px;padding:22px"><h2 style="font-size:1.2rem">${esc(msg)}</h2>
@@ -723,12 +738,14 @@ function renderPayments(v){
     <div><div class="k">באיחור</div><div class="v num ${cnt('late')?'bad':'ok'}">${ils(sum('late'))}</div><div class="s">${cnt('late')?cnt('late')+' שעבר מועד התשלום שלהן':'אין איחורים'}</div></div>
     <div><div class="k">ממתין לתשלום</div><div class="v num">${ils(sum('pending'))}</div><div class="s">${nextDue?'הבא: '+esc(nextDue.client||'')+' עד '+dmy(nextDue._due):cnt('pending')+' סדנאות'}</div></div>
     <div><div class="k">נכנס החודש</div><div class="v num ok">${ils(paidMonth)}</div><div class="s">לפי תאריך הכניסה לבנק</div></div>
-    <div><div class="k">נכנס בסך הכול</div><div class="v num">${ils(sum('paid'))}</div><div class="s">${cnt('paid')} תשלומים</div></div></div>
+    ${(()=>{const r=S.paidRange,inR=p=>p._st==='paid'&&(!r.from||p.paidDate>=r.from)&&(!r.to||p.paidDate<=r.to);const sel=ps.filter(inR);
+      const lbl=r.from||r.to?`נכנס ${r.from?dmy(r.from):'מההתחלה'} – ${r.to?dmy(r.to):'היום'}`:'נכנס בסך הכול';
+      return `<button type="button" class="next" id="rangeTile" title="בחירת טווח תאריכים"><div class="k">${lbl}</div><div class="v num">${ils(sel.reduce((s1,p)=>s1+n(p.amount),0))}</div><div class="s">${sel.length} תשלומים · 📅 בחירת תאריכים</div></button>`})()}</div>
   ${noAmount?`<div class="banner" style="margin-top:12px">${noAmount} סדנאות בלי סכום. הן לא נספרות בסיכום, כדאי להשלים.</div>`:''}
   <div class="toolbar" style="margin-top:12px"><div class="seg" role="group" aria-label="סינון">${[['open','פתוחים'],['paid','שולמו'],['all','הכול']].map(([k,l])=>`<button type="button" data-pf="${k}" aria-pressed="${S.payFilter===k}">${l}</button>`).join('')}</div>
    <button class="btn primary" type="button" id="addPay">+ תשלום</button></div>`;
   let list=ps;
-  if(S.payFilter==='open')list=ps.filter(p=>p._st!=='paid'||String(p.paidDate)>=todayStr2(-3));else if(S.payFilter==='paid')list=ps.filter(p=>p._st==='paid');
+  if(S.payFilter==='open')list=ps.filter(p=>p._st!=='paid'||String(p.paidDate)>=todayStr2(-3));else if(S.payFilter==='paid')list=ps.filter(p=>p._st==='paid'&&(!S.paidRange.from||p.paidDate>=S.paidRange.from)&&(!S.paidRange.to||p.paidDate<=S.paidRange.to));
   const ord={late:0,pending:1,paid:2};
   list.sort((a,b)=>ord[a._st]-ord[b._st]||(a._st==='paid'?String(b.paidDate).localeCompare(String(a.paidDate)):String(a._due||a.date||'9').localeCompare(String(b._due||b.date||'9'))));
   html+='<div class="list" style="margin-top:12px">';
@@ -741,6 +758,7 @@ function renderPayments(v){
       <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?`<button type="button" class="btn sm" data-unpaid="${esc(p.id)}" style="border-color:var(--bad);color:var(--bad)">↩ לא שולם</button>`:`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
   v.innerHTML=html+'</div>';
   $('#addPay').onclick=()=>openPayDialog(null);
+  $('#rangeTile').onclick=openRangeDialog;
 }
 function openPayDialog(id){
   const p=id?S.payments.find(x=>x.id===id):{terms:'שוטף+30'};if(!p)return;
@@ -839,6 +857,7 @@ $('#view').addEventListener('change',e=>{const row=e.target.closest('[data-task]
 window.addEventListener('scroll',hideTip,{passive:true});
 $('#summary').addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o)openDialog(o.dataset.open)});
 $('#newBtn').onclick=()=>{if(!db){toast('המערכת עדיין לא מחוברת');return}openDialog(null)};
+try{const rg=JSON.parse(localStorage.getItem('lw-range')||'null');if(rg&&typeof rg==='object')S.paidRange={from:String(rg.from||''),to:String(rg.to||'')}}catch(_){}
 try{const vv=localStorage.getItem('lw-view');if(vv==='month'||vv==='list')S.view=vv}catch(_){}
 try{const t=localStorage.getItem('lw-tab');if(t&&['workshops','payments','tasks','shopping','inventory','settings'].includes(t))S.tab=t}catch(_){}
 
