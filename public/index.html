@@ -737,7 +737,8 @@ function renderPayments(v){
   let html=`<div class="summary">
     <div><div class="k">באיחור</div><div class="v num ${cnt('late')?'bad':'ok'}">${ils(sum('late'))}</div><div class="s">${cnt('late')?cnt('late')+' שעבר מועד התשלום שלהן':'אין איחורים'}</div></div>
     <div><div class="k">ממתין לתשלום</div><div class="v num">${ils(sum('pending'))}</div><div class="s">${nextDue?'הבא: '+esc(nextDue.client||'')+' עד '+dmy(nextDue._due):cnt('pending')+' סדנאות'}</div></div>
-    <div><div class="k">נכנס החודש</div><div class="v num ok">${ils(paidMonth)}</div><div class="s">לפי תאריך הכניסה לבנק</div></div>
+    ${(()=>{const mName=new Date().toLocaleDateString('he-IL',{month:'long'});const exp=ps.filter(p=>p._st!=='paid'&&p._due&&p._due.slice(0,7)<=ym);const late=exp.filter(p=>p._st==='late').length;
+      return `<div><div class="k">צפוי להיכנס ב${mName}</div><div class="v num">${ils(exp.reduce((s1,p)=>s1+n(p.amount),0))}</div><div class="s">${exp.length?exp.length+' תשלומים'+(late?` (${late} מהם באיחור)`:''):'אין תשלומים שמועדם החודש'} · כבר נכנס ${ils(paidMonth)}</div></div>`})()}
     ${(()=>{const r=S.paidRange,inR=p=>p._st==='paid'&&(!r.from||p.paidDate>=r.from)&&(!r.to||p.paidDate<=r.to);const sel=ps.filter(inR);
       const lbl=r.from||r.to?`נכנס ${r.from?dmy(r.from):'מההתחלה'} – ${r.to?dmy(r.to):'היום'}`:'נכנס בסך הכול';
       return `<button type="button" class="next" id="rangeTile" title="בחירת טווח תאריכים"><div class="k">${lbl}</div><div class="v num">${ils(sel.reduce((s1,p)=>s1+n(p.amount),0))}</div><div class="s">${sel.length} תשלומים · 📅 בחירת תאריכים</div></button>`})()}</div>
