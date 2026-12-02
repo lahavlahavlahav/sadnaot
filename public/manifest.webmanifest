@@ -1,6 +1,6 @@
 {
-  "name": "לוח הסדנאות של לילו",
-  "short_name": "סדנאות",
+  "name": "העסק של לילו",
+  "short_name": "לילו",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
