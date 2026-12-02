@@ -719,7 +719,7 @@ function renderPayments(v){
   <div class="toolbar" style="margin-top:12px"><div class="seg" role="group" aria-label="סינון">${[['open','פתוחים'],['paid','שולמו'],['all','הכול']].map(([k,l])=>`<button type="button" data-pf="${k}" aria-pressed="${S.payFilter===k}">${l}</button>`).join('')}</div>
    <button class="btn primary" type="button" id="addPay">+ תשלום</button></div>`;
   let list=ps;
-  if(S.payFilter==='open')list=ps.filter(p=>p._st!=='paid');else if(S.payFilter==='paid')list=ps.filter(p=>p._st==='paid');
+  if(S.payFilter==='open')list=ps.filter(p=>p._st!=='paid'||String(p.paidDate)>=todayStr2(-3));else if(S.payFilter==='paid')list=ps.filter(p=>p._st==='paid');
   const ord={late:0,pending:1,paid:2};
   list.sort((a,b)=>ord[a._st]-ord[b._st]||(a._st==='paid'?String(b.paidDate).localeCompare(String(a.paidDate)):String(a._due||a.date||'9').localeCompare(String(b._due||b.date||'9'))));
   html+='<div class="list" style="margin-top:12px">';
@@ -729,7 +729,7 @@ function renderPayments(v){
     html+=`<div class="card pay pay-${p._st}">
       <button type="button" class="paymain" data-openpay="${esc(p.id)}"><div class="t">${esc(p.client||'בלי שם')} · <span class="num">${n(p.amount)?ils(p.amount):'<span class="pill warn">חסר סכום</span>'}</span></div>
         <div class="meta"><span>סדנה ${p.date?dmy(p.date):'?'}</span>${p.terms?`<span>${esc(p.terms)}</span>`:''}<span>${esc(when)}</span>${p.desc?`<span>${esc(p.desc)}</span>`:''}</div></button>
-      <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?`<button type="button" class="btn sm" data-unpaid="${esc(p.id)}">↩ לא שולם</button>`:`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
+      <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?`<button type="button" class="btn sm" data-unpaid="${esc(p.id)}" style="border-color:var(--bad);color:var(--bad)">↩ לא שולם</button>`:`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
   v.innerHTML=html+'</div>';
   $('#addPay').onclick=()=>openPayDialog(null);
 }
@@ -743,7 +743,7 @@ function openPayDialog(id){
    <label>סכום (₪)<input type="number" min="0" step="0.01" name="amount" value="${p.amount==null?'':esc(p.amount)}"></label>
    <label>תנאי תשלום<select name="terms">${TERMS.map(t=>`<option${t===(p.terms||'')?' selected':''}>${t}</option>`).join('')}${p.terms&&!TERMS.includes(p.terms)?`<option selected>${esc(p.terms)}</option>`:''}</select></label>
    <label>אמור להיכנס עד<input type="text" id="pDue" value="${dmy(dueOf(p))}" readonly></label>
-   <label>נכנס בפועל<input type="date" name="paidDate" value="${esc(p.paidDate||'')}"></label>
+   <label>נכנס בפועל<input type="date" name="paidDate" value="${esc(p.paidDate||'')}">${id&&p.paidDate?'<button type="button" class="btn sm" id="clearPaid" style="margin-top:6px">↩ לא שולם (מחיקת התאריך)</button>':''}</label>
    <label>מס׳ חשבונית<input type="text" name="invoice" value="${esc(p.invoice||'')}"></label>
    <label class="full">מה הייתה הסדנה<input type="text" name="desc" value="${esc(p.desc||'')}"></label>
    <label class="full">הערות<textarea name="notes">${esc(p.notes||'')}</textarea></label>
@@ -756,6 +756,7 @@ function openPayDialog(id){
   form.querySelectorAll('[name]').forEach(inp=>inp.addEventListener('change',upDue));
   if(id){const ref=db.collection('payments').doc(id);
     form.querySelectorAll('[name]').forEach(inp=>inp.addEventListener('change',()=>write(()=>ref.update({[inp.name]:val(inp)}))));
+    const cp=$('#clearPaid');if(cp)cp.onclick=()=>write(async()=>{await ref.update({paidDate:''});form.querySelector('[name=paidDate]').value='';cp.remove();upDue()},'הוחזר ל"לא שולם"');
     const dp=$('#delPay');dp.onclick=()=>confirmInline(dp,'למחוק?',()=>write(async()=>{await ref.delete();dlg.close()},'נמחק'));
   }else form.onsubmit=e=>{e.preventDefault();const d={created:new Date().toISOString()};form.querySelectorAll('[name]').forEach(i=>d[i.name]=val(i));
     write(async()=>{await db.collection('payments').add(d);dlg.close()},'נוסף')};
