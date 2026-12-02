@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>לוח הסדנאות של לילו</title>
+<title>העסק של לילו</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="סדנאות">
+<meta name="apple-mobile-web-app-title" content="לילו">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#d0703a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -146,6 +146,15 @@ dialog::backdrop{background:rgba(20,15,10,.45)}
 .thread .x{color:var(--muted);border:0;background:none}
 @media (prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 
+.card.pay{grid-template-columns:minmax(0,1fr) auto;padding:0;overflow:hidden}
+.card.pay .paymain{all:unset;cursor:pointer;display:block;padding:14px 16px;min-width:0}
+.card.pay .paymain:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.card.pay .chips{padding:12px 14px}
+.card.pay-late{border-inline-start-color:var(--bad)} .card.pay-paid{border-inline-start-color:var(--ok);opacity:.85}
+.check.tasks{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px 14px}
+.check.tasks label{align-items:flex-start}
+.check.tasks label:last-child{border-bottom:0}
+@media (max-width:560px){.card.pay{grid-template-columns:minmax(0,1fr)}.card.pay .chips{padding:0 16px 12px;flex-direction:row}}
 /* ---- warm, easier-to-use layer (v2) ---- */
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 :root{--band:#B9551F}
@@ -202,8 +211,8 @@ input[type=text],input[type=number],input[type=date],input[type=time],input[type
 <div class="wrap" dir="rtl" lang="he">
   <div class="top">
     <div>
-      <h1>לוח הסדנאות</h1>
-      <div class="sub">מתי, איפה, כמה משתתפים, מה להכין ומה חסר במלאי</div>
+      <h1>העסק של לילו</h1>
+      <div class="sub">סדנאות, תשלומים ומשימות במקום אחד</div>
     </div>
     <button class="btn primary" id="newBtn" type="button">+ סדנה חדשה</button>
   </div>
@@ -213,16 +222,17 @@ input[type=text],input[type=number],input[type=date],input[type=time],input[type
 
   <div class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="workshops" aria-selected="true"><span class="ic" aria-hidden="true">📅</span>סדנאות</button>
+    <button role="tab" data-tab="payments" aria-selected="false"><span class="ic" aria-hidden="true">💰</span>תשלומים<span class="count" id="lateCount" hidden></span></button>
+    <button role="tab" data-tab="tasks" aria-selected="false"><span class="ic" aria-hidden="true">✅</span>משימות</button>
     <button role="tab" data-tab="shopping" aria-selected="false"><span class="ic" aria-hidden="true">🛒</span>מה חסר<span class="count" id="missCount" hidden></span></button>
     <button role="tab" data-tab="inventory" aria-selected="false"><span class="ic" aria-hidden="true">📦</span>מלאי</button>
-    <button role="tab" data-tab="types" aria-selected="false"><span class="ic" aria-hidden="true">🧩</span>סוגים</button>
     <button role="tab" data-tab="settings" aria-selected="false"><span class="ic" aria-hidden="true">⚙️</span>הגדרות</button>
   </div>
 
   <div id="view"><div class="empty">טוען את הסדנאות…</div></div>
 </div>
 
-<div class="login" id="login" hidden dir="rtl" lang="he"><form id="loginForm"><h2>לוח הסדנאות</h2><label for="pw" class="muted">סיסמה</label><input type="password" id="pw" autocomplete="current-password" required><div class="err" id="loginErr"></div><button class="btn primary" type="submit">כניסה</button></form></div>
+<div class="login" id="login" hidden dir="rtl" lang="he"><form id="loginForm"><h2>העסק של לילו</h2><label for="pw" class="muted">סיסמה</label><input type="password" id="pw" autocomplete="current-password" required><div class="err" id="loginErr"></div><button class="btn primary" type="submit">כניסה</button></form></div>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast" hidden></div>
 <div class="tip" id="tip" hidden dir="rtl" lang="he"></div>
@@ -230,7 +240,7 @@ input[type=text],input[type=number],input[type=date],input[type=time],input[type
 <script>
 (function(){
 const STATUS={tentative:{l:'טנטטיבי',c:'warn'},confirmed:{l:'מאושר',c:'ok'},done:{l:'התקיימה',c:'neutral'},cancelled:{l:'בוטלה',c:'bad'}};
-const S={view:'list',month:null,workshops:[],items:[],types:[],loaded:{w:false,i:false,t:false},tab:'workshops',filter:'upcoming',horizon:30,openId:null};
+const S={payments:[],tasks:[],role:null,payFilter:'open',view:'list',month:null,workshops:[],items:[],types:[],loaded:{w:false,i:false,t:false},tab:'workshops',filter:'upcoming',horizon:30,openId:null};
 let db=null, pendingRender=false;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -296,7 +306,8 @@ function render(){
   document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===S.tab)));
   const v=$('#view');
   if(!S.loaded.w||!S.loaded.i||!S.loaded.t){v.innerHTML='<div class="empty">טוען את הסדנאות…</div>';return}
-  ({workshops:renderWorkshops,shopping:renderShopping,inventory:renderInventory,types:renderTypes,settings:renderSettings})[S.tab](v);
+  $('#summary').hidden=S.tab!=='workshops';$('#newBtn').hidden=S.tab!=='workshops';
+  (({workshops:renderWorkshops,payments:renderPayments,tasks:renderTasks,shopping:renderShopping,inventory:renderInventory,settings:renderSettingsAndTypes})[S.tab]||renderWorkshops)(v);
   if(S.openId)refreshDialogLive();
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pendingRender)render()},0));
@@ -307,6 +318,7 @@ function renderSummary(){
   const ppl=in30.reduce((s,w)=>s+n(w.participants),0);
   const miss=shoppingList(30).rows.filter(r=>r.short>0).length;
   const mc=$('#missCount');mc.hidden=!miss;mc.textContent=miss;
+  const late=S.role==='o'?S.payments.filter(p=>payStatus(p)==='late').length:0;const lc=$('#lateCount');lc.hidden=!late;lc.textContent=late;
   let nextHtml='<div class="v">—</div><div class="s">אין סדנה מתוכננת</div>';
   if(next){const d=daysUntil(next.date);nextHtml=`<div class="v num">${d===0?'היום':d===1?'מחר':'בעוד '+d+' ימים'}</div><div class="s">${esc(next.title||'סדנה')} · ${esc(fmtDate(next.date))}</div>`}
   $('#summary').innerHTML=`${next?`<button type="button" class="next" data-open="${esc(next.id)}"><div class="k">הסדנה הבאה · לפתיחה</div>${nextHtml}</button>`:`<div><div class="k">הסדנה הבאה</div>${nextHtml}</div>`}
@@ -649,7 +661,7 @@ function renderSettings(v){
     <p style="margin:0"><b>אייפון:</b> פותחים את הלוח ב־Safari ← כפתור השיתוף (ריבוע עם חץ למעלה) ← "הוספה למסך הבית" ← "הוסף".</p>
     <p style="margin:0"><b>אנדרואיד:</b> פותחים ב־Chrome ← שלוש הנקודות למעלה ← "הוספה למסך הבית" או "התקנת האפליקציה".</p>
     <p class="muted" style="margin:0">האייקון הכתום "סדנאות" יופיע בין האפליקציות ויפתח את הלוח במסך מלא. הכניסה נשמרת לחודשיים, כך שלא צריך להקליד סיסמה כל פעם.</p></section>
-   <section><h2>חשבון</h2><p class="muted" style="margin:0">כולם נכנסים עם אותה סיסמה. כדי להחליף אותה משנים את SADNAOT_PASSWORD ב־Vercel, וכולם יתבקשו להיכנס מחדש.</p><div class="row"><button class="btn" type="button" id="logoutBtn">יציאה</button></div></section>
+   <section><h2>חשבון</h2><p style="margin:0">${S.role==='o'?'<span class="pill ok">מחוברת כבעלים</span> רואה הכול, כולל תשלומים ומשימות.':'<span class="pill neutral">כניסה משותפת</span> רואים סדנאות, מלאי וקניות. תשלומים ומשימות פתוחים רק עם סיסמת הבעלים.'}</p><p class="muted" style="margin:0">יש שתי סיסמאות: משותפת (SADNAOT_PASSWORD) לצוות, וסיסמת בעלים (OWNER_PASSWORD) רק לך. משנים אותן ב־Vercel.</p><div class="row"><button class="btn" type="button" id="logoutBtn">יציאה</button></div></section>
   </div>`;
   const sn=$('#syncNow');if(sn)sn.onclick=async()=>{sn.disabled=true;sn.textContent='מסנכרן…';try{const j=await post('sync',{});toast(j.ok?'סונכרן':'הסנכרון נכשל');}catch(e){toast('הסנכרון נכשל')}await refresh();};
   $('#icsForm').onsubmit=async e=>{e.preventDefault();const u=$('#icsUrl').value.trim();
@@ -659,9 +671,134 @@ function renderSettings(v){
   $('#logoutBtn').onclick=async()=>{try{await post('logout',{})}catch(_){}location.reload()};
 }
 
+/* ---------- owner lock ---------- */
+function renderLocked(v,what){
+  v.innerHTML=`<div class="settings"><section><h2>🔒 ${esc(what)}</h2>
+   <p class="muted" style="margin:0">החלק הזה פתוח רק לבעלת העסק. הכניסי את סיסמת הבעלים.</p>
+   <form id="ownerForm" class="row"><input type="password" id="ownerPw" autocomplete="current-password" required style="flex:1;min-width:200px" aria-label="סיסמת בעלים"><button class="btn primary" type="submit">פתיחה</button></form>
+   <div id="ownerErr" style="color:var(--bad)"></div></section></div>`;
+  $('#ownerForm').onsubmit=async e=>{e.preventDefault();$('#ownerErr').textContent='';
+    try{const r=await fetch(API+'login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:$('#ownerPw').value}),credentials:'same-origin'});
+      const j=await r.json().catch(()=>({}));
+      if(r.status===429){$('#ownerErr').textContent='יותר מדי ניסיונות. נסי שוב בעוד כמה דקות.';return}
+      if(!r.ok||j.role!=='o'){$('#ownerErr').textContent='זו לא סיסמת הבעלים';if(r.ok)await refresh();return}
+      await refresh();toast('נפתח')}catch(_){$('#ownerErr').textContent='אין חיבור לשרת'}};
+}
+
+/* ---------- payments ---------- */
+const TERMS=['מיידי','שוטף+30','שוטף+45','שוטף+60','שוטף+90'];
+const ils=v=>'₪'+Math.round(n(v)).toLocaleString('he-IL');
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+/* שוטף+N: end of the workshop's month, then a whole month for each 30 days, plus the remainder in days */
+function dueOf(p){
+  if(!p.date||!p.terms)return '';
+  if(p.terms==='מיידי')return p.date;
+  const N=parseInt(String(p.terms).replace(/\D/g,''),10);if(!isFinite(N))return '';
+  const d=dObj(p.date);const e=new Date(d.getFullYear(),d.getMonth()+1+Math.floor(N/30),0);e.setDate(e.getDate()+N%30);return ymd(e);
+}
+function payStatus(p){if(p.paidDate)return 'paid';const due=dueOf(p);if(due&&due<todayStr())return 'late';return 'pending'}
+const PST={late:{l:'באיחור',c:'bad'},pending:{l:'ממתין',c:'warn'},paid:{l:'שולם',c:'ok'}};
+const dmy=s=>s?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(2,4):'';
+function renderPayments(v){
+  if(S.role!=='o'){renderLocked(v,'תשלומים');return}
+  const ps=S.payments.map(p=>({...p,_due:dueOf(p),_st:payStatus(p)}));
+  const sum=st=>ps.filter(p=>p._st===st).reduce((s,p)=>s+n(p.amount),0);
+  const cnt=st=>ps.filter(p=>p._st===st).length;
+  const ym=todayStr().slice(0,7);
+  const paidMonth=ps.filter(p=>p._st==='paid'&&String(p.paidDate).slice(0,7)===ym).reduce((s,p)=>s+n(p.amount),0);
+  const nextDue=ps.filter(p=>p._st==='pending'&&p._due).sort((a,b)=>a._due.localeCompare(b._due))[0];
+  const noAmount=ps.filter(p=>p._st!=='paid'&&!n(p.amount)).length;
+  let html=`<div class="summary">
+    <div><div class="k">באיחור</div><div class="v num ${cnt('late')?'bad':'ok'}">${ils(sum('late'))}</div><div class="s">${cnt('late')?cnt('late')+' שעבר מועד התשלום שלהן':'אין איחורים'}</div></div>
+    <div><div class="k">ממתין לתשלום</div><div class="v num">${ils(sum('pending'))}</div><div class="s">${nextDue?'הבא: '+esc(nextDue.client||'')+' עד '+dmy(nextDue._due):cnt('pending')+' סדנאות'}</div></div>
+    <div><div class="k">נכנס החודש</div><div class="v num ok">${ils(paidMonth)}</div><div class="s">לפי תאריך הכניסה לבנק</div></div>
+    <div><div class="k">נכנס בסך הכול</div><div class="v num">${ils(sum('paid'))}</div><div class="s">${cnt('paid')} תשלומים</div></div></div>
+  ${noAmount?`<div class="banner" style="margin-top:12px">${noAmount} סדנאות בלי סכום. הן לא נספרות בסיכום, כדאי להשלים.</div>`:''}
+  <div class="toolbar" style="margin-top:12px"><div class="seg" role="group" aria-label="סינון">${[['open','פתוחים'],['paid','שולמו'],['all','הכול']].map(([k,l])=>`<button type="button" data-pf="${k}" aria-pressed="${S.payFilter===k}">${l}</button>`).join('')}</div>
+   <button class="btn primary" type="button" id="addPay">+ תשלום</button></div>`;
+  let list=ps;
+  if(S.payFilter==='open')list=ps.filter(p=>p._st!=='paid');else if(S.payFilter==='paid')list=ps.filter(p=>p._st==='paid');
+  const ord={late:0,pending:1,paid:2};
+  list.sort((a,b)=>ord[a._st]-ord[b._st]||(a._st==='paid'?String(b.paidDate).localeCompare(String(a.paidDate)):String(a._due||a.date||'9').localeCompare(String(b._due||b.date||'9'))));
+  html+='<div class="list" style="margin-top:12px">';
+  if(!list.length)html+=`<div class="empty">${S.payFilter==='paid'?'עוד לא סומנו תשלומים.':'אין תשלומים פתוחים 🎉'}</div>`;
+  list.forEach(p=>{const st=PST[p._st];const dd=p._due?daysUntil(p._due):null;
+    const when=p._st==='paid'?`נכנס ב־${dmy(p.paidDate)}`:p._due?(dd<0?`עבר המועד לפני ${-dd} ימים`:dd===0?'מועד התשלום היום':`עד ${dmy(p._due)} · בעוד ${dd} ימים`):(p.terms?'':'חסרים תנאי תשלום');
+    html+=`<div class="card pay pay-${p._st}">
+      <button type="button" class="paymain" data-openpay="${esc(p.id)}"><div class="t">${esc(p.client||'בלי שם')} · <span class="num">${n(p.amount)?ils(p.amount):'<span class="pill warn">חסר סכום</span>'}</span></div>
+        <div class="meta"><span>סדנה ${p.date?dmy(p.date):'?'}</span>${p.terms?`<span>${esc(p.terms)}</span>`:''}<span>${esc(when)}</span>${p.desc?`<span>${esc(p.desc)}</span>`:''}</div></button>
+      <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?'':`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
+  v.innerHTML=html+'</div>';
+  $('#addPay').onclick=()=>openPayDialog(null);
+}
+function openPayDialog(id){
+  const p=id?S.payments.find(x=>x.id===id):{terms:'שוטף+30'};if(!p)return;
+  S.openId=null;
+  dlg.innerHTML=`<div class="dlg-head"><h2>${id?esc(p.client||'תשלום'):'תשלום חדש'}</h2><button type="button" class="btn sm" id="dlgClose">סגירה</button></div>
+  <div class="dlg-body"><form id="pForm" class="grid">
+   <label class="full">איפה / לקוח<input type="text" name="client" value="${esc(p.client||'')}" required></label>
+   <label>תאריך הסדנה<input type="date" name="date" value="${esc(p.date||'')}"></label>
+   <label>סכום (₪)<input type="number" min="0" step="0.01" name="amount" value="${p.amount==null?'':esc(p.amount)}"></label>
+   <label>תנאי תשלום<select name="terms">${TERMS.map(t=>`<option${t===(p.terms||'')?' selected':''}>${t}</option>`).join('')}${p.terms&&!TERMS.includes(p.terms)?`<option selected>${esc(p.terms)}</option>`:''}</select></label>
+   <label>אמור להיכנס עד<input type="text" id="pDue" value="${dmy(dueOf(p))}" readonly></label>
+   <label>נכנס בפועל<input type="date" name="paidDate" value="${esc(p.paidDate||'')}"></label>
+   <label>מס׳ חשבונית<input type="text" name="invoice" value="${esc(p.invoice||'')}"></label>
+   <label class="full">מה הייתה הסדנה<input type="text" name="desc" value="${esc(p.desc||'')}"></label>
+   <label class="full">הערות<textarea name="notes">${esc(p.notes||'')}</textarea></label>
+   <div class="full row" style="justify-content:space-between">${id?'':'<button class="btn primary" type="submit">שמירה</button>'}${id?'<button type="button" class="btn danger" id="delPay">מחיקה</button>':''}</div>
+  </form></div>`;
+  if(!dlg.open)dlg.showModal();
+  $('#dlgClose').onclick=()=>dlg.close();
+  const form=$('#pForm');const val=inp=>inp.name==='amount'?(inp.value===''?null:n(inp.value)):inp.value;
+  const upDue=()=>{const d={};form.querySelectorAll('[name]').forEach(i=>d[i.name]=val(i));$('#pDue').value=dmy(dueOf(d))};
+  form.querySelectorAll('[name]').forEach(inp=>inp.addEventListener('change',upDue));
+  if(id){const ref=db.collection('payments').doc(id);
+    form.querySelectorAll('[name]').forEach(inp=>inp.addEventListener('change',()=>write(()=>ref.update({[inp.name]:val(inp)}))));
+    const dp=$('#delPay');dp.onclick=()=>confirmInline(dp,'למחוק?',()=>write(async()=>{await ref.delete();dlg.close()},'נמחק'));
+  }else form.onsubmit=e=>{e.preventDefault();const d={created:new Date().toISOString()};form.querySelectorAll('[name]').forEach(i=>d[i.name]=val(i));
+    write(async()=>{await db.collection('payments').add(d);dlg.close()},'נוסף')};
+}
+
+/* ---------- tasks ---------- */
+const BUCKETS=[['today','🔥 היום / דחוף'],['week','📅 השבוע'],['later','🗂️ בהמשך'],['waiting','⏳ מחכה למישהו אחר']];
+const PRI={'גבוהה':'bad','בינונית':'warn','נמוכה':'neutral'};
+const PRI_ORD={'גבוהה':0,'בינונית':1,'נמוכה':2};
+function renderTasks(v){
+  if(S.role!=='o'){renderLocked(v,'משימות');return}
+  const open=S.tasks.filter(t=>!t.done),done=S.tasks.filter(t=>t.done).sort((a,b)=>String(b.doneAt||'').localeCompare(String(a.doneAt||'')));
+  const sortT=a=>a.slice().sort((x,y)=>(PRI_ORD[x.priority]??1)-(PRI_ORD[y.priority]??1)||String(x.due||'9').localeCompare(String(y.due||'9')));
+  let html=`<form id="addTask" class="row" style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px">
+    <input type="text" id="nt-title" placeholder="משימה חדשה…" required style="flex:1;min-width:200px">
+    <select id="nt-bucket" aria-label="מתי">${BUCKETS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>
+    <input type="date" id="nt-due" aria-label="תאריך יעד"><button class="btn primary" type="submit">הוספה</button></form>`;
+  BUCKETS.forEach(([k,l])=>{const items=sortT(open.filter(t=>(t.bucket||'later')===k));if(!items.length&&k==='waiting')return;
+    html+=`<h2 style="margin-top:14px">${l} <span class="muted num" style="font-size:.95rem">${items.length}</span></h2><div class="check tasks">`;
+    html+=items.map(taskRow).join('')||'<div class="muted" style="padding:6px 2px">אין משימות כאן.</div>';
+    html+='</div>'});
+  if(done.length)html+=`<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">✅ הושלמו (${done.length})</summary><div class="check tasks">${done.slice(0,60).map(taskRow).join('')}</div></details>`;
+  v.innerHTML=html;
+  $('#addTask').onsubmit=e=>{e.preventDefault();const title=$('#nt-title').value.trim();if(!title)return;
+    write(()=>db.collection('tasks').add({title,bucket:$('#nt-bucket').value,due:$('#nt-due').value,priority:'בינונית',owner:'להב',notes:'',done:false,created:new Date().toISOString()}),'נוספה')};
+}
+function taskRow(t){
+  const late=t.due&&/^\d{4}-/.test(t.due)&&!t.done&&t.due<todayStr();
+  return `<label class="${t.done?'done':''}" data-task="${esc(t.id)}"><input type="checkbox" data-tdone${t.done?' checked':''} aria-label="בוצע">
+   <span style="flex:1;min-width:0"><span>${esc(t.title)}</span>
+    <span class="muted" style="display:block;font-size:.85rem">${t.priority&&t.priority!=='בינונית'?`<span class="pill ${PRI[t.priority]||'neutral'}">${esc(t.priority)}</span> `:''}${t.due?`<span class="${late?'short':''}">${/^\d{4}-/.test(t.due)?dmy(t.due):esc(t.due)}</span> · `:''}${t.owner&&t.owner!=='להב'?esc(t.owner)+' · ':''}${esc(t.notes||'')}</span></span>
+   ${t.done?'':`<select data-tbucket aria-label="העברה" style="min-height:34px;font-size:.85rem;width:auto">${BUCKETS.map(([k,l])=>`<option value="${k}"${k===(t.bucket||'later')?' selected':''}>${l.replace(/^\S+\s/,'')}</option>`).join('')}</select>`}
+   <button type="button" class="x" data-tdel aria-label="מחיקה">✕</button></label>`;
+}
+
+function renderSettingsAndTypes(v){renderSettings(v);const box=document.createElement('div');box.style.cssText='margin-top:22px;display:flex;flex-direction:column;gap:10px';
+  box.innerHTML='<h2>🧩 סוגי סדנאות</h2>';const inner=document.createElement('div');box.appendChild(inner);v.appendChild(box);renderTypes(inner)}
+
 /* ---------- events ---------- */
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;S.tab=b.dataset.tab;try{localStorage.setItem('lw-tab',S.tab)}catch(_){}pendingRender=false;render()});
 $('#view').addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o){openDialog(o.dataset.open);return}
+  const op=e.target.closest('[data-openpay]');if(op){openPayDialog(op.dataset.openpay);return}
+  const pd=e.target.closest('[data-paid]');if(pd){write(()=>db.collection('payments').doc(pd.dataset.paid).update({paidDate:todayStr()}),'סומן כשולם');return}
+  const pf=e.target.closest('[data-pf]');if(pf){S.payFilter=pf.dataset.pf;render();return}
+  const td=e.target.closest('[data-tdel]');if(td){e.preventDefault();const id=td.closest('[data-task]').dataset.task;confirmInline(td,'למחוק?',()=>write(()=>db.collection('tasks').doc(id).delete(),'נמחקה'));return}
   const f=e.target.closest('[data-filter]');if(f){S.filter=f.dataset.filter;render();return}
   const h=e.target.closest('[data-hz]');if(h){S.horizon=n(h.dataset.hz);render();return}
   const vw=e.target.closest('[data-view]');if(vw){S.view=vw.dataset.view;try{localStorage.setItem('lw-view',S.view)}catch(_){}hideTip();render();return}
@@ -681,15 +818,18 @@ $('#view').addEventListener('mouseover',e=>{
   tipEl.style.left=left+'px';tipEl.style.top=top+'px';
 });
 $('#view').addEventListener('mouseleave',hideTip);
+$('#view').addEventListener('change',e=>{const row=e.target.closest('[data-task]');if(!row)return;const ref=db.collection('tasks').doc(row.dataset.task);
+  if(e.target.matches('[data-tdone]'))write(()=>ref.update({done:e.target.checked,doneAt:e.target.checked?new Date().toISOString():''}),e.target.checked?'כל הכבוד ✓':'');
+  else if(e.target.matches('[data-tbucket]'))write(()=>ref.update({bucket:e.target.value}))});
 window.addEventListener('scroll',hideTip,{passive:true});
 $('#summary').addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o)openDialog(o.dataset.open)});
 $('#newBtn').onclick=()=>{if(!db){toast('המערכת עדיין לא מחוברת');return}openDialog(null)};
 try{const vv=localStorage.getItem('lw-view');if(vv==='month'||vv==='list')S.view=vv}catch(_){}
-try{const t=localStorage.getItem('lw-tab');if(t&&['workshops','shopping','inventory','types','settings'].includes(t))S.tab=t}catch(_){}
+try{const t=localStorage.getItem('lw-tab');if(t&&['workshops','payments','tasks','shopping','inventory','settings'].includes(t))S.tab=t}catch(_){}
 
 /* ---------- data (server API) ---------- */
 const API='/api/';
-const listeners={workshops:[],inventory:[],types:[]};
+const listeners={workshops:[],inventory:[],types:[],payments:[],tasks:[]};
 let latest=null, refreshing=null;
 function snapOf(arr){return {docs:arr.map(d=>({id:d.id,exists:true,data:()=>{const o=Object.assign({},d);delete o.id;return o}})),metadata:{fromCache:false,hasPendingWrites:false}}}
 function showLogin(msg){$('#login').hidden=false;$('#loginErr').textContent=msg||'';setTimeout(()=>$('#pw').focus(),50)}
@@ -700,7 +840,7 @@ async function refresh(){
     if(r.status===401){showLogin();return}
     if(r.status===503){showLogin('המערכת עוד לא הוגדרה: צריך לקבוע סיסמה ב-Vercel.');return}
     if(!r.ok){const bn=$('#banner');bn.hidden=false;bn.textContent='שגיאה בטעינת הנתונים. נסי לרענן.';return}
-    const j=await r.json();latest=j;S.settings=j.settings||{};$('#banner').hidden=true;$('#login').hidden=true;
+    const j=await r.json();latest=j;S.settings=j.settings||{};S.role=j.role||'s';$('#banner').hidden=true;$('#login').hidden=true;
     for(const k in listeners)listeners[k].forEach(cb=>cb(snapOf(j[k]||[])));
   })();
   try{await refreshing}finally{refreshing=null}
@@ -718,6 +858,7 @@ db={collection(name){const col={
   onSnapshot(cb){listeners[name].push(cb);if(latest)cb(snapOf(latest[name]||[]));return()=>{listeners[name]=listeners[name].filter(x=>x!==cb)}},
   doc(id){id=id||rid();return {id,set:d=>writeOp('set',name,id,d),update:d=>writeOp('update',name,id,d),delete:()=>writeOp('delete',name,id)}},
   add:async d=>{const r=col.doc();await r.set(d);return r}};return col}};
+['payments','tasks'].forEach(name=>db.collection(name).onSnapshot(snap=>{S[name]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));render()}));
 ['workshops','inventory','types'].forEach(name=>db.collection(name).onSnapshot(snap=>{
   S[name==='inventory'?'items':name]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));
   S.loaded[name==='workshops'?'w':name==='inventory'?'i':'t']=true;render()}));
