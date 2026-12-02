@@ -1,8 +1,9 @@
 // /api/<action>: login, logout, data, write, settings, sync, cron, import.
+// Roles: see roleOf() in _lib.js. payments/tasks are owner-only.
 // See api/_lib.js.
 import {
   send, readBody, authed, passwordConfigured, checkPassword, sessionCookie, clearCookie,
-  readAll, applyWrites, setIcsUrl, syncCalendar, importTokenOk, isEmpty,
+  roleOf, readAll, applyWrites, setIcsUrl, syncCalendar, importTokenOk, isEmpty,
 } from "./_lib.js";
 
 const fails = new Map();
@@ -19,9 +20,10 @@ export default async function handler(req, res) {
       }
       if (action === "data") {
         if (!passwordConfigured()) return send(res, 503, { error: "not_configured" });
-        if (!authed(req)) return send(res, 401, { error: "login" });
+        const role = roleOf(req);
+        if (!role) return send(res, 401, { error: "login" });
         try { await syncCalendar(); } catch (e) { console.error("sync", e); }
-        return send(res, 200, await readAll());
+        return send(res, 200, await readAll(role));
       }
       return send(res, 404, { error: "not found" });
     }
@@ -32,13 +34,14 @@ export default async function handler(req, res) {
       if (!passwordConfigured()) return send(res, 503, { error: "not_configured" });
       const ip = ipOf(req), f = fails.get(ip);
       if (f && f.until > Date.now()) return send(res, 429, { error: "wait" });
-      if (!checkPassword(body.password || "")) {
+      const role = checkPassword(body.password || "");
+      if (!role) {
         const n = (f?.n || 0) + 1;
         fails.set(ip, { n, until: n >= 5 ? Date.now() + 5 * 60_000 : 0 });
         return send(res, 401, { error: "wrong" });
       }
       fails.delete(ip);
-      return send(res, 200, { ok: true }, { "Set-Cookie": sessionCookie() });
+      return send(res, 200, { ok: true, role }, { "Set-Cookie": sessionCookie(role) });
     }
     if (action === "logout") return send(res, 200, { ok: true }, { "Set-Cookie": clearCookie() });
     if (action === "import") {
@@ -50,15 +53,16 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true, count: ops.length });
     }
 
-    if (!authed(req)) return send(res, 401, { error: "login" });
+    const role = roleOf(req);
+    if (!role) return send(res, 401, { error: "login" });
     const origin = req.headers.origin;
-    if (origin && !["https://calendar.liloubooks.com", "https://sadnaot.liloubooks.com"].includes(origin) && !/^https:\/\/sadnaot[a-z0-9-]*\.vercel\.app$/.test(origin))
+    if (origin && !["https://app.liloubooks.com", "https://calendar.liloubooks.com", "https://sadnaot.liloubooks.com"].includes(origin) && !/^https:\/\/sadnaot[a-z0-9-]*\.vercel\.app$/.test(origin))
       return send(res, 403, { error: "origin" });
 
     if (action === "write") {
       const ops = body.ops;
       if (!Array.isArray(ops) || !ops.length || ops.length > 50) return send(res, 400, { error: "bad" });
-      try { await applyWrites(ops); } catch (e) { return send(res, 400, { error: String(e.message) }); }
+      try { await applyWrites(ops, role); } catch (e) { return send(res, 400, { error: String(e.message) }); }
       return send(res, 200, { ok: true });
     }
     if (action === "settings") {
