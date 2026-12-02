@@ -1,5 +1,5 @@
 // =============================================================================
-// Lilou Books workshop board (sadnaot.liloubooks.com): server library
+// Lilou Books business app (app.liloubooks.com): server library
 // -----------------------------------------------------------------------------
 // • Auth: one shared password in env SADNAOT_PASSWORD. Login sets an httpOnly
 //   cookie signed with a key derived from that password; changing the
@@ -16,7 +16,8 @@
 import { createHmac, createHash, timingSafeEqual } from "node:crypto";
 import { put, list, get, del } from "@vercel/blob";
 
-export const COLS = ["workshops", "inventory", "types"];
+export const COLS = ["workshops", "inventory", "types", "payments", "tasks"];
+export const OWNER_COLS = ["payments", "tasks"];
 export const COOKIE = "sadnaot_s";
 const SESSION_DAYS = 60;
 const IMPORT_TOKEN_SHA256 = "a1f7c3e333ddc491cea3895df3ea845ade7d2c799ef0f36846cf5e197d7341d5";
@@ -43,29 +44,45 @@ function cookieOf(req, name) {
 }
 
 // ---------------------------------------------------------------- auth -----
-function key() { const p = process.env.SADNAOT_PASSWORD; return p && p.length >= 4 ? "sadnaot:" + p : null; }
+// Two roles. "s" (shared, SADNAOT_PASSWORD): workshops, inventory, types.
+// "o" (owner, OWNER_PASSWORD): everything, including payments and tasks.
+// Claude's monthly bookkeeping uses a bearer token whose sha256 is AGENT_TOKEN_SHA256 (role "o").
+function key() { const p = process.env.SADNAOT_PASSWORD; return p && p.length >= 4 ? "sadnaot:" + p + ":" + (process.env.OWNER_PASSWORD || "") : null; }
 const sign = (payload, k) => createHmac("sha256", k).update(payload).digest("base64url");
 export const passwordConfigured = () => key() !== null;
-export function checkPassword(given) {
-  const p = process.env.SADNAOT_PASSWORD || "";
+function eq(given, want) {
   const a = createHash("sha256").update(String(given)).digest();
-  const b = createHash("sha256").update(p).digest();
-  return p.length >= 4 && timingSafeEqual(a, b);
+  const b = createHash("sha256").update(String(want || "")).digest();
+  return !!want && want.length >= 4 && timingSafeEqual(a, b);
 }
-export function sessionCookie() {
+export function checkPassword(given) {
+  if (eq(given, process.env.OWNER_PASSWORD)) return "o";
+  if (eq(given, process.env.SADNAOT_PASSWORD)) return "s";
+  return null;
+}
+export function sessionCookie(role) {
   const exp = String(Date.now() + SESSION_DAYS * 864e5);
-  const v = exp + "." + sign(exp, key());
-  return `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`;
+  const payload = exp + "." + role;
+  return `${COOKIE}=${payload}.${sign(payload, key())}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`;
 }
 export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
-export function authed(req) {
+export function roleOf(req) {
+  const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const want = process.env.AGENT_TOKEN_SHA256;
+  if (bearer && want && bearer.length >= 32) {
+    const h = createHash("sha256").update(bearer).digest("hex");
+    if (h.length === want.length && timingSafeEqual(Buffer.from(h), Buffer.from(want))) return "o";
+  }
   const k = key(); const c = cookieOf(req, COOKIE);
-  if (!k || !c) return false;
-  const [exp, sig] = c.split(".");
-  if (!exp || !sig || Number(exp) < Date.now()) return false;
-  const want = sign(exp, k);
-  return want.length === sig.length && timingSafeEqual(Buffer.from(want), Buffer.from(sig));
+  if (!k || !c) return null;
+  const parts = c.split(".");
+  if (parts.length !== 3) return null;
+  const [exp, role, sig] = parts;
+  if (!["o", "s"].includes(role) || Number(exp) < Date.now()) return null;
+  const want2 = sign(exp + "." + role, k);
+  return want2.length === sig.length && timingSafeEqual(Buffer.from(want2), Buffer.from(sig)) ? role : null;
 }
+export const authed = (req) => roleOf(req) !== null;
 export function importTokenOk(t) {
   return typeof t === "string" && t.length >= 20 && createHash("sha256").update(t).digest("hex") === IMPORT_TOKEN_SHA256;
 }
@@ -102,9 +119,13 @@ export async function readCol(col) {
 export async function readSettings() { try { return (await readJson("data/meta/settings.json")) || {}; } catch { return {}; } }
 async function patchSettings(patch) { const s = await readSettings(); await writeJson("data/meta/settings.json", { ...s, ...patch }); }
 
-export async function readAll() {
-  const [workshops, inventory, types, settings] = await Promise.all([readCol("workshops"), readCol("inventory"), readCol("types"), readSettings()]);
-  return { workshops, inventory, types, settings: { hasIcs: !!settings.icsUrl, lastSync: settings.lastSync || null, lastSyncResult: settings.lastSyncResult || null } };
+export async function readAll(role = "s") {
+  const owner = role === "o";
+  const [workshops, inventory, types, settings, payments, tasks] = await Promise.all([readCol("workshops"), readCol("inventory"), readCol("types"), readSettings(),
+    owner ? readCol("payments") : [], owner ? readCol("tasks") : []]);
+  const out = { role, workshops, inventory, types, settings: { hasIcs: !!settings.icsUrl, lastSync: settings.lastSync || null, lastSyncResult: settings.lastSyncResult || null } };
+  if (owner) { out.payments = payments; out.tasks = tasks; }
+  return out;
 }
 
 function clean(d) {
@@ -120,7 +141,8 @@ function deepMerge(a, b) {
   }
   return out;
 }
-export async function applyWrites(ops) {
+export async function applyWrites(ops, role = "o") {
+  for (const o of ops) if (role !== "o" && OWNER_COLS.includes(o.col)) throw new Error("owner only");
   for (const o of ops) if (!COLS.includes(o.col) || !validId(o.id) || !["set", "update", "delete"].includes(o.op)) throw new Error("bad op");
   for (const o of ops) {
     const p = pathOf(o.col, o.id);
