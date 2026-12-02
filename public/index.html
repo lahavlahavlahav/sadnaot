@@ -95,6 +95,7 @@ textarea{width:100%;min-height:70px}
 .okc{color:var(--ok);font-weight:700}
 .note{background:var(--accent-soft);border-radius:10px;padding:10px 14px;font-size:.92rem}
 dialog{border:0;border-radius:14px;padding:0;background:var(--surface);color:var(--ink);width:min(720px,calc(100vw - 24px));max-height:calc(100vh - 32px);margin:auto}
+dialog.small{width:min(420px,calc(100vw - 32px))!important;height:fit-content!important;max-height:none!important;border-radius:16px!important;margin:auto!important}
 dialog::backdrop{background:rgba(20,15,10,.45)}
 .dlg-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}
 .dlg-body{padding:16px 18px;display:flex;flex-direction:column;gap:18px}
@@ -249,6 +250,14 @@ const dObj=s=>new Date(s+'T00:00:00');
 const daysUntil=s=>Math.round((dObj(s)-dObj(todayStr()))/864e5);
 const fmtDate=s=>s?dObj(s).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'}):'בלי תאריך';
 const n=v=>{const x=Number(v);return isFinite(x)?x:0};
+function confirmBox(msg,yes,fn){
+  S.openId=null;
+  dlg.innerHTML=`<div class="dlg-body" style="gap:14px;padding:22px"><h2 style="font-size:1.2rem">${esc(msg)}</h2>
+    <div class="row" style="gap:10px"><button type="button" class="btn primary" id="cbYes">${esc(yes)}</button><button type="button" class="btn" id="cbNo">ביטול</button></div></div>`;
+  dlg.classList.add('small');if(!dlg.open)dlg.showModal();
+  const close=()=>{dlg.close();dlg.classList.remove('small')};
+  $('#cbNo').onclick=close;$('#cbYes').onclick=()=>{close();fn()};$('#cbNo').focus();
+}
 function undoToast(msg,undo){const t=$('#toast');t.innerHTML='';t.append(msg+' ');const b=document.createElement('button');b.type='button';b.textContent='ביטול';b.style.cssText='background:none;border:0;color:inherit;text-decoration:underline;font-weight:700;cursor:pointer;margin-inline-start:8px';
   b.onclick=()=>{t.hidden=true;undo()};t.append(b);t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,6000)}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2200)}
@@ -523,7 +532,7 @@ function openDialog(id){
       write(async()=>{await ref.set(data);S.openId=ref.id;setTimeout(()=>openDialog(ref.id),50)},'הסדנה נוספה')};
   }
 }
-dlg.addEventListener('close',()=>{S.openId=null;msgEditedFor=null;if(pendingRender)render()});
+dlg.addEventListener('close',()=>{dlg.classList.remove('small');S.openId=null;msgEditedFor=null;if(pendingRender)render()});
 
 /* ---------- confirmation message to the venue ---------- */
 const HE_DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
@@ -799,8 +808,10 @@ function renderSettingsAndTypes(v){renderSettings(v);const box=document.createEl
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;S.tab=b.dataset.tab;try{localStorage.setItem('lw-tab',S.tab)}catch(_){}pendingRender=false;render()});
 $('#view').addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o){openDialog(o.dataset.open);return}
   const op=e.target.closest('[data-openpay]');if(op){openPayDialog(op.dataset.openpay);return}
-  const pd=e.target.closest('[data-paid]');if(pd){const id=pd.dataset.paid;write(()=>db.collection('payments').doc(id).update({paidDate:todayStr()}));undoToast('סומן כשולם',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הסימון בוטל'));return}
-  const up=e.target.closest('[data-unpaid]');if(up){const id=up.dataset.unpaid;confirmInline(up,'להחזיר ל"לא שולם"?',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הוחזר ל"לא שולם"'));return}
+  const pd=e.target.closest('[data-paid]');if(pd){const id=pd.dataset.paid;const p=S.payments.find(x=>x.id===id)||{};
+    confirmBox(`האם בטוח נכנס ${n(p.amount)?ils(p.amount)+' ':''}מ${p.client||'הלקוח'} לחשבון?`,'כן, נכנס היום',()=>{write(()=>db.collection('payments').doc(id).update({paidDate:todayStr()}));undoToast('סומן כשולם',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הסימון בוטל'))});return}
+  const up=e.target.closest('[data-unpaid]');if(up){const id=up.dataset.unpaid;const p=S.payments.find(x=>x.id===id)||{};
+    confirmBox(`להחזיר את ${p.client||'התשלום'} ל"לא שולם"?`,'כן, לא שולם',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הוחזר ל"לא שולם"'));return}
   const pf=e.target.closest('[data-pf]');if(pf){S.payFilter=pf.dataset.pf;render();return}
   const td=e.target.closest('[data-tdel]');if(td){e.preventDefault();const id=td.closest('[data-task]').dataset.task;confirmInline(td,'למחוק?',()=>write(()=>db.collection('tasks').doc(id).delete(),'נמחקה'));return}
   const f=e.target.closest('[data-filter]');if(f){S.filter=f.dataset.filter;render();return}
