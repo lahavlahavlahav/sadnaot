@@ -249,6 +249,8 @@ const dObj=s=>new Date(s+'T00:00:00');
 const daysUntil=s=>Math.round((dObj(s)-dObj(todayStr()))/864e5);
 const fmtDate=s=>s?dObj(s).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'}):'בלי תאריך';
 const n=v=>{const x=Number(v);return isFinite(x)?x:0};
+function undoToast(msg,undo){const t=$('#toast');t.innerHTML='';t.append(msg+' ');const b=document.createElement('button');b.type='button';b.textContent='ביטול';b.style.cssText='background:none;border:0;color:inherit;text-decoration:underline;font-weight:700;cursor:pointer;margin-inline-start:8px';
+  b.onclick=()=>{t.hidden=true;undo()};t.append(b);t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,6000)}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2200)}
 async function write(fn,okMsg){try{await fn();if(okMsg)toast(okMsg)}catch(e){toast(e&&e.code==='quota_exceeded'?'המאגר מלא, צריך למחוק פריטים ישנים':'השמירה לא הצליחה, נסי שוב');console.error(e)}}
 
@@ -727,7 +729,7 @@ function renderPayments(v){
     html+=`<div class="card pay pay-${p._st}">
       <button type="button" class="paymain" data-openpay="${esc(p.id)}"><div class="t">${esc(p.client||'בלי שם')} · <span class="num">${n(p.amount)?ils(p.amount):'<span class="pill warn">חסר סכום</span>'}</span></div>
         <div class="meta"><span>סדנה ${p.date?dmy(p.date):'?'}</span>${p.terms?`<span>${esc(p.terms)}</span>`:''}<span>${esc(when)}</span>${p.desc?`<span>${esc(p.desc)}</span>`:''}</div></button>
-      <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?'':`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
+      <div class="chips"><span class="pill ${st.c}">${st.l}</span>${p._st==='paid'?`<button type="button" class="btn sm" data-unpaid="${esc(p.id)}">↩ לא שולם</button>`:`<button type="button" class="btn sm" data-paid="${esc(p.id)}">✓ נכנס היום</button>`}</div></div>`});
   v.innerHTML=html+'</div>';
   $('#addPay').onclick=()=>openPayDialog(null);
 }
@@ -796,7 +798,8 @@ function renderSettingsAndTypes(v){renderSettings(v);const box=document.createEl
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;S.tab=b.dataset.tab;try{localStorage.setItem('lw-tab',S.tab)}catch(_){}pendingRender=false;render()});
 $('#view').addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o){openDialog(o.dataset.open);return}
   const op=e.target.closest('[data-openpay]');if(op){openPayDialog(op.dataset.openpay);return}
-  const pd=e.target.closest('[data-paid]');if(pd){write(()=>db.collection('payments').doc(pd.dataset.paid).update({paidDate:todayStr()}),'סומן כשולם');return}
+  const pd=e.target.closest('[data-paid]');if(pd){const id=pd.dataset.paid;write(()=>db.collection('payments').doc(id).update({paidDate:todayStr()}));undoToast('סומן כשולם',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הסימון בוטל'));return}
+  const up=e.target.closest('[data-unpaid]');if(up){const id=up.dataset.unpaid;confirmInline(up,'להחזיר ל"לא שולם"?',()=>write(()=>db.collection('payments').doc(id).update({paidDate:''}),'הוחזר ל"לא שולם"'));return}
   const pf=e.target.closest('[data-pf]');if(pf){S.payFilter=pf.dataset.pf;render();return}
   const td=e.target.closest('[data-tdel]');if(td){e.preventDefault();const id=td.closest('[data-task]').dataset.task;confirmInline(td,'למחוק?',()=>write(()=>db.collection('tasks').doc(id).delete(),'נמחקה'));return}
   const f=e.target.closest('[data-filter]');if(f){S.filter=f.dataset.filter;render();return}
