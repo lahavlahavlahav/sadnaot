@@ -23,7 +23,8 @@ export default async function handler(req, res) {
         const role = roleOf(req);
         if (!role) return send(res, 401, { error: "login" });
         try { await syncCalendar(); } catch (e) { console.error("sync", e); }
-        return send(res, 200, await readAll(role));
+        try { return send(res, 200, await readAll(role)); }
+        catch (e) { console.error("storage", e); return send(res, 500, { error: "storage" }); }
       }
       return send(res, 404, { error: "not found" });
     }
