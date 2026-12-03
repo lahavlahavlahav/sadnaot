@@ -108,21 +108,31 @@ async function listAll(prefix) {
   return out;
 }
 
-export async function readCol(col) {
-  const blobs = await listAll(`data/${col}/`);
-  const docs = await Promise.all(blobs.map(async (b) => {
-    const id = b.pathname.slice(`data/${col}/`.length).replace(/\.json$/, "");
-    try { const d = await readJson(b.pathname); return d ? { ...d, id } : null; } catch { return null; }
-  }));
-  return docs.filter(Boolean);
+// Reads must fail loudly: a swallowed error looks like "no data" and lets an update overwrite a document.
+// Unchanged documents are served from memory while the function is warm, to save Blob operations.
+const docCache = new Map(); // pathname -> { tag, doc }
+async function readBlobs(blobs) {
+  return (await Promise.all(blobs.map(async (b) => {
+    const tag = b.etag || String(b.uploadedAt);
+    const hit = docCache.get(b.pathname);
+    let doc = hit && hit.tag === tag ? hit.doc : undefined;
+    if (doc === undefined) {
+      doc = await readJson(b.pathname);
+      if (doc) docCache.set(b.pathname, { tag, doc });
+    }
+    return doc ? { ...doc, id: b.pathname.split("/").pop().replace(/\.json$/, "") } : null;
+  }))).filter(Boolean);
 }
-export async function readSettings() { try { return (await readJson("data/meta/settings.json")) || {}; } catch { return {}; } }
+export async function readCol(col) { return readBlobs(await listAll(`data/${col}/`)); }
+export async function readSettings() { return (await readJson("data/meta/settings.json")) || {}; }
 async function patchSettings(patch) { const s = await readSettings(); await writeJson("data/meta/settings.json", { ...s, ...patch }); }
 
 export async function readAll(role = "s") {
   const owner = role === "o";
-  const [workshops, inventory, types, settings, payments, tasks] = await Promise.all([readCol("workshops"), readCol("inventory"), readCol("types"), readSettings(),
-    owner ? readCol("payments") : [], owner ? readCol("tasks") : []]);
+  const blobs = await listAll("data/");
+  const of = (col) => readBlobs(blobs.filter((b) => b.pathname.startsWith(`data/${col}/`)));
+  const [workshops, inventory, types, settings, payments, tasks] = await Promise.all([of("workshops"), of("inventory"), of("types"), readSettings(),
+    owner ? of("payments") : [], owner ? of("tasks") : []]);
   const out = { role, workshops, inventory, types, settings: { hasIcs: !!settings.icsUrl, lastSync: settings.lastSync || null, lastSyncResult: settings.lastSyncResult || null } };
   if (owner) { out.payments = payments; out.tasks = tasks; }
   return out;
@@ -148,7 +158,7 @@ export async function applyWrites(ops, role = "o") {
     const p = pathOf(o.col, o.id);
     if (o.op === "delete") { await del(p).catch(() => {}); continue; }
     if (o.op === "set") { await writeJson(p, clean(o.data)); continue; }
-    let cur = null; try { cur = await readJson(p); } catch { cur = null; }
+    const cur = await readJson(p);
     await writeJson(p, deepMerge(cur || {}, clean(o.data)));
   }
 }
